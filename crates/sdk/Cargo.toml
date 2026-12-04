@@ -1,0 +1,10 @@
+[package]
+name = "ferrix-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Gemeinsame Hilfen für die FlauschCode-ferrixd-Plugins (ABI 4)"
+
+[dependencies]
+serde_json.workspace = true
