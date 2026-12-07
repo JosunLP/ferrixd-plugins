@@ -18,8 +18,19 @@
 //!     wären nach jedem Neustart sonst weg. Format:
 //!     `"#ops ~a:konto *!*@bot.example; #anderer maske"`.
 //!
+//!   • **Schutz** (`protect`, Standard = `channels`): Topic, Op und Kanalmodi
+//!     der Standardkanäle gehören den Betreibern (`trusted_accounts`, dazu
+//!     IRC-Operatoren und Bots). Andere können das Topic nicht ändern, bekommen
+//!     kein `+o` — auch nicht von einem Betreiber —, und ein Op, der keiner ist,
+//!     darf nur `b`/`e`/`I`/`v`/`m` setzen. Weil `RENAME` nur Ops dürfen (und es
+//!     dafür keinen Hook gibt), kann damit auch niemand sonst umbenennen. Wer
+//!     einen *leeren* geschützten Kanal betreten will, würde ihn neu anlegen und
+//!     automatisch Op werden: dieser JOIN wird abgewiesen und der Bot legt den
+//!     Kanal zuerst an (ein zweiter Versuch Sekunden später klappt).
+//!
 //! Einstellungen: `nick` (wie in `[plugins.bots]`), `channels`, `op_accounts`,
-//! `invex`, `check_secs` (Nachprüfung, Standard 60).
+//! `invex`, `check_secs` (Nachprüfung, Standard 60), `protect`,
+//! `trusted_accounts`.
 //! Rechte: `bot`, `mode`. Braucht `[plugins] tick_secs` > 0.
 
 use std::cell::RefCell;
@@ -68,15 +79,123 @@ fn is_member(channel: &str, nick: &str) -> Option<bool> {
     Some(members.iter().any(|m| fx::fold(m) == nick))
 }
 
+fn protected(channel: &str) -> bool {
+    let list = fx::config_list("protect", "");
+    let list = if list.is_empty() { fx::config_list("channels", "") } else { list };
+    list.contains(&fx::fold(channel))
+}
+
+/// Betreiber: Konto in `trusted_accounts`, IRC-Operator oder Bot.
+fn trusted_info(info: Option<&serde_json::Value>) -> bool {
+    let Some(info) = info else { return false };
+    if fx::is_privileged(info) {
+        return true;
+    }
+    fx::account_of(info)
+        .is_some_and(|a| fx::config_list("trusted_accounts", "").contains(&fx::fold(&a)))
+}
+
+fn trusted(nick: &str) -> bool {
+    trusted_info(fx::user_info(nick).as_ref())
+}
+
+/// Ziele von `+o` in einem Modus-String (`"+ov-b a b c"` → `["a"]`).
+/// `remove_o` = irgendwo `-o`; `others` = Flags außerhalb von `b e I v m o`.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ModeChange {
+    op_targets: Vec<String>,
+    remove_o: bool,
+    others: bool,
+}
+
+fn parse_modes(raw: &str) -> ModeChange {
+    let mut words = raw.split_whitespace();
+    let flags = words.next().unwrap_or("");
+    let mut args = words;
+    let mut out = ModeChange::default();
+    let mut adding = true;
+    for c in flags.chars() {
+        match c {
+            '+' => adding = true,
+            '-' => adding = false,
+            'o' => {
+                let target = args.next().unwrap_or("");
+                if adding {
+                    out.op_targets.push(target.to_owned());
+                } else {
+                    out.remove_o = true;
+                }
+            }
+            'v' | 'b' | 'e' | 'I' => {
+                args.next();
+            }
+            'm' => {}
+            'k' => {
+                args.next();
+                out.others = true;
+            }
+            'l' => {
+                if adding {
+                    args.next();
+                }
+                out.others = true;
+            }
+            _ => out.others = true,
+        }
+    }
+    out
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ferrix_on_topic(ptr: i32, len: i32) -> i32 {
+    let Some(event) = fx::payload(ptr, len) else { return 0 };
+    if !protected(fx::field(&event, "channel")) || trusted(fx::field(&event, "nick")) {
+        return 0;
+    }
+    fx::set_reason("Das Topic der Standardkanäle pflegen die Betreiber.");
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ferrix_on_mode(ptr: i32, len: i32) -> i32 {
+    let Some(event) = fx::payload(ptr, len) else { return 0 };
+    if !protected(fx::field(&event, "channel")) {
+        return 0;
+    }
+    let change = parse_modes(fx::field(&event, "modes"));
+    if !trusted(fx::field(&event, "nick")) && (change.others || change.remove_o) {
+        fx::set_reason("Kanalmodi und Ops der Standardkanäle verwalten die Betreiber.");
+        return 1;
+    }
+    if change.op_targets.iter().any(|t| !trusted(t)) {
+        fx::set_reason("Op gibt es in den Standardkanälen nur für Betreiber-Konten.");
+        return 1;
+    }
+    0
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn ferrix_on_join(ptr: i32, len: i32) -> i32 {
     let Some(event) = fx::payload(ptr, len) else { return 0 };
     let nick = fx::field(&event, "nick");
     let channel = fx::field(&event, "channel");
+    let info = fx::user_info(nick);
+
+    // Leerer geschützter Kanal: wer ihn anlegt, wird Op — das soll der Bot sein.
+    if protected(channel)
+        && !trusted_info(info.as_ref())
+        && fx::channel_members(channel).is_none_or(|m| m.is_empty())
+    {
+        fx::bot_join(channel);
+        fx::set_reason("Der Kanal wird gerade bereitgestellt – bitte in ein paar Sekunden erneut betreten.");
+        fx::log(fx::WARN, &format!("chanbot: JOIN von {nick} in leeren Kanal {channel} abgewiesen, Bot springt ein"));
+        return 1;
+    }
+
     if !fx::config_list("channels", "").contains(&fx::fold(channel)) {
         return 0;
     }
-    let Some(account) = fx::user_info(nick).as_ref().and_then(fx::account_of) else { return 0 };
+    let Some(account) = info.as_ref().and_then(fx::account_of) else { return 0 };
     if !fx::config_list("op_accounts", "").contains(&fx::fold(&account)) {
         return 0;
     }
@@ -160,6 +279,19 @@ pub extern "C" fn ferrix_on_timer(_ptr: i32, _len: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mode_parsing() {
+        assert_eq!(
+            parse_modes("+ov-b ada bob *!*@x"),
+            ModeChange { op_targets: vec!["ada".into()], remove_o: false, others: false }
+        );
+        assert!(parse_modes("-t").others);
+        assert!(parse_modes("+l 5").others);
+        assert!(parse_modes("-o ada").remove_o);
+        assert_eq!(parse_modes("+bm *!*@y"), ModeChange::default());
+        assert_eq!(parse_modes("+vo ada bob").op_targets, vec!["bob".to_owned()]);
+    }
 
     #[test]
     fn invex_parsing() {
