@@ -7,6 +7,7 @@
 | `30-greeter` | NOTICE beim ersten Betreten (je Konto, sonst je Nick; nur Prüfsummen gespeichert) | `send_notice` | `channels`, `message` (`{nick}`, `{channel}`) |
 | `40-karma` | `nick++`/`nick--` (nur für Anwesende, kein Eigenlob, Cooldown), `!karma [nick\|top]` | `send_message` | `cooldown_secs` |
 | `50-seen` | `!seen nick` — nur Zeit, Art, Kanal; +s/+p und `hide_channels` werden verschwiegen | `send_message` | `hide_channels` |
+| `60-chanbot` | Bot (`[plugins.bots."60-chanbot"]`) hält die Standardkanäle offen (leere Kanäle räumt ferrixd sonst ab) und kommt zurück, wenn er fehlt; `+o` für Konten aus `op_accounts`; `+I`-Masken nach jedem Neustart | `bot`, `mode` | `nick`, `channels`, `op_accounts`, `invex` (`"#ops ~a:konto maske; #x maske"`), `check_secs` |
 
 `karma` und `seen` antworten im nächsten Timer-Takt (`[plugins] tick_secs = 1`):
 ferrixd führt Plugin-Aktionen vor der Zustellung der auslösenden Nachricht

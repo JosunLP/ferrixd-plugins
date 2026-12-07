@@ -14,6 +14,7 @@ PLUGINS=(
   "30-greeter|greeter|send_notice|Begrüßt Neulinge beim ersten Betreten"
   "40-karma|karma|send_message|nick++ / nick-- / !karma"
   "50-seen|seen|send_message|!seen nick – nur Zeit, Art und Kanal, nie Text"
+  "60-chanbot|chanbot|bot,mode|Hält die Standardkanäle per Bot offen, Ops nach Konto, +I-Masken"
 )
 
 docker run --rm -v "$PWD":/src -w /src -e CARGO_HOME=/src/.cargo-home "$RUST_IMAGE" sh -ec '

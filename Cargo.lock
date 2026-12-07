@@ -11,6 +11,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "chanbot"
+version = "1.0.0"
+dependencies = [
+ "ferrix-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "ferrix-sdk"
 version = "1.0.0"
 dependencies = [

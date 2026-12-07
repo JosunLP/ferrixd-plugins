@@ -50,6 +50,8 @@ mod host {
         pub fn send_notice(tptr: *const u8, tlen: i32, ptr: *const u8, len: i32) -> i32;
         pub fn send_message(tptr: *const u8, tlen: i32, ptr: *const u8, len: i32) -> i32;
         pub fn kick(cptr: *const u8, clen: i32, nptr: *const u8, nlen: i32, rptr: *const u8, rlen: i32) -> i32;
+        pub fn set_mode(cptr: *const u8, clen: i32, mptr: *const u8, mlen: i32) -> i32;
+        pub fn bot_join(cptr: *const u8, clen: i32) -> i32;
     }
 }
 
@@ -70,6 +72,8 @@ mod host {
     pub unsafe fn send_notice(tptr: *const u8, tlen: i32, ptr: *const u8, len: i32) -> i32 { 0 }
     pub unsafe fn send_message(tptr: *const u8, tlen: i32, ptr: *const u8, len: i32) -> i32 { 0 }
     pub unsafe fn kick(cptr: *const u8, clen: i32, nptr: *const u8, nlen: i32, rptr: *const u8, rlen: i32) -> i32 { 0 }
+    pub unsafe fn set_mode(cptr: *const u8, clen: i32, mptr: *const u8, mlen: i32) -> i32 { 0 }
+    pub unsafe fn bot_join(cptr: *const u8, clen: i32) -> i32 { 0 }
 }
 
 // ------------------------------------------------------------------ Eingang
@@ -246,6 +250,19 @@ pub fn kick(channel: &str, nick: &str, reason: &str) -> bool {
             reason.len() as i32,
         ) == 0
     }
+}
+
+/// Kanalmodus setzen, als Server (Recht `mode`), z. B. `"+o nick"` oder
+/// `"+II maske1 maske2"`. `true` = eingereiht.
+pub fn set_mode(channel: &str, modes: &str) -> bool {
+    // SAFETY: wie oben.
+    unsafe { host::set_mode(channel.as_ptr(), channel.len() as i32, modes.as_ptr(), modes.len() as i32) == 0 }
+}
+
+/// Lässt den Bot des Plugins einen Kanal betreten (Recht `bot`). `true` = eingereiht.
+pub fn bot_join(channel: &str) -> bool {
+    // SAFETY: wie oben.
+    unsafe { host::bot_join(channel.as_ptr(), channel.len() as i32) == 0 }
 }
 
 // ------------------------------------------------------ verzögerte Antworten
